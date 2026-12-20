@@ -2,91 +2,83 @@
 // Licensed under the MIT License.
 
 import { resolve } from "node:path";
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { BicepTestSession, getSnapshot } from "../src";
+
+const initialize = vi.hoisted(() => vi.fn());
+vi.mock("@azure/bicep-rpc-client", () => ({ Bicep: { initialize } }));
 
 const configuration = { existingCliPath: "./bin/bicep" };
 const options = { filePath: "fixtures/main.bicepparam" };
+const client = { version: vi.fn(), getSnapshot: vi.fn(), dispose: vi.fn() };
 
-function mockFactory() {
-  const client = {
-    getSnapshot: vi.fn().mockResolvedValue({
-      snapshot: '{"predictedResources":[],"diagnostics":[],"outputs":{}}',
-    }),
-  };
-  const dispose = vi.fn();
-  const initialize = vi.fn().mockResolvedValue({ client, dispose });
-  return { initialize, client, dispose };
-}
-
-it("passes the configuration, cancellation signal, paths and context to the factory and client", async () => {
-  const factory = mockFactory();
-  const { signal } = new AbortController();
-  const externalInputs = [{ kind: "test.value", config: "key", value: 42 }];
-  const metadata = {
-    tenantId: "tenant",
-    subscriptionId: "subscription",
-    managementGroupId: "platform",
-    resourceGroup: "test-rg",
-    location: "eastus",
-    deploymentName: "test-deployment",
-  };
-  await getSnapshot(
-    configuration,
-    {
-      ...options,
-      ...metadata,
-      configPath: "fixtures/bicepconfig.json",
-      externalInputs,
-    },
-    signal,
-    factory,
-  );
-  expect(factory.initialize).toHaveBeenCalledExactlyOnceWith(
-    configuration,
-    signal,
-  );
-  expect(factory.client.getSnapshot).toHaveBeenCalledExactlyOnceWith(
-    {
-      path: resolve(options.filePath),
-      configPath: resolve("fixtures/bicepconfig.json"),
-      metadata,
-      externalInputs,
-    },
-    signal,
-  );
-  expect(factory.dispose).toHaveBeenCalledTimes(1);
+beforeEach(() => {
+  vi.resetAllMocks();
+  initialize.mockResolvedValue(client);
+  client.version.mockResolvedValue("0.50.24");
+  client.getSnapshot.mockResolvedValue({
+    snapshot: '{"predictedResources":[],"diagnostics":[],"outputs":{}}',
+  });
 });
 
-it("reuses a lease until the session is disposed", async () => {
-  const factory = mockFactory();
-  const session = await BicepTestSession.create(
-    configuration,
-    undefined,
-    factory,
+it("resolves paths and passes context and external inputs to the CLI", async () => {
+  const externalInputs = [{ kind: "test.value", config: "key", value: 42 }];
+  const metadata = { managementGroupId: "platform", deploymentName: "test" };
+  await getSnapshot(configuration, {
+    ...options,
+    ...metadata,
+    configPath: "fixtures/bicepconfig.json",
+    externalInputs,
+  });
+  expect(initialize).toHaveBeenCalledExactlyOnceWith(
+    resolve(configuration.existingCliPath),
   );
+  expect(client.getSnapshot).toHaveBeenCalledExactlyOnceWith({
+    path: resolve(options.filePath),
+    configPath: resolve("fixtures/bicepconfig.json"),
+    metadata,
+    externalInputs,
+  });
+  expect(client.dispose).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ["0.47.15", { managementGroupId: "platform" }, "0.47.16"],
+  ["0.47.16", { configPath: "bicepconfig.json" }, "0.48.0"],
+] as const)(
+  "rejects unsupported options on CLI %s",
+  async (version, extra, minimum) => {
+    client.version.mockResolvedValue(version);
+    await expect(
+      getSnapshot(configuration, { ...options, ...extra }),
+    ).rejects.toThrow(minimum);
+    expect(client.getSnapshot).not.toHaveBeenCalled();
+    expect(client.dispose).toHaveBeenCalledTimes(1);
+  },
+);
+
+it("reuses the CLI until the session is disposed", async () => {
+  const session = await BicepTestSession.create(configuration);
   await session.getSnapshot(options);
   await session.getSnapshot(options);
   session.dispose();
   session.dispose();
   await expect(session.getSnapshot(options)).rejects.toThrow("disposed");
-  expect(factory.initialize).toHaveBeenCalledTimes(1);
-  expect(factory.client.getSnapshot).toHaveBeenCalledTimes(2);
-  expect(factory.dispose).toHaveBeenCalledTimes(1);
+  expect(initialize).toHaveBeenCalledTimes(1);
+  expect(client.getSnapshot).toHaveBeenCalledTimes(2);
+  expect(client.dispose).toHaveBeenCalledTimes(1);
 });
 
-it("propagates initialization and evaluation errors and releases acquired clients", async () => {
-  const factory = mockFactory();
+it("propagates failures and disposes only initialized clients", async () => {
   const failure = new Error("RPC failure");
-  factory.initialize.mockRejectedValueOnce(failure);
-  factory.client.getSnapshot
+  initialize.mockRejectedValueOnce(failure);
+  client.getSnapshot
     .mockRejectedValueOnce(failure)
     .mockResolvedValueOnce({ snapshot: "null" });
-  const snapshot = () =>
-    getSnapshot(configuration, options, undefined, factory);
+  const snapshot = () => getSnapshot(configuration, options);
   await expect(snapshot()).rejects.toBe(failure);
-  expect(factory.dispose).not.toHaveBeenCalled();
+  expect(client.dispose).not.toHaveBeenCalled();
   await expect(snapshot()).rejects.toBe(failure);
   await expect(snapshot()).rejects.toThrow("malformed");
-  expect(factory.dispose).toHaveBeenCalledTimes(2);
+  expect(client.dispose).toHaveBeenCalledTimes(2);
 });

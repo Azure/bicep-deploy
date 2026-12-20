@@ -1,6 +1,6 @@
 # @bicep/testing
 
-Evaluate Bicep parameter files and test their predicted resources and outputs without deploying to Azure. This experimental Node.js package provides the offline testing capabilities of [Azure.Bicep.Testing.Framework](https://www.nuget.org/packages/Azure.Bicep.Testing.Framework), without requiring a particular test runner.
+Evaluate Bicep parameter files and test their predicted resources and outputs without deploying to Azure. This experimental Node.js package is inspired by [Azure.Bicep.Testing.Framework](https://www.nuget.org/packages/Azure.Bicep.Testing.Framework) and works with any test runner.
 
 Requires Node.js 22 or later. To build from this repository, run `npm ci` and `npm run build:packages` from the root. Run `npm run pack:validate --workspace @azure/bicep-deploy-common` to produce and test matching tarballs. For local use, install the RPC client and testing tarballs together; the workspace versions are placeholders.
 
@@ -35,22 +35,17 @@ test("storage accounts prohibit public blob access", async () => {
 
 ## CLI selection and lifetime
 
-`getSnapshot(configuration, options, signal?, factory?)` acquires and releases a client for each call, including on failure. By default this starts a fresh process. For a single configuration, call `BicepTestSession.create(configuration, signal?, factory?)` and reuse `session.getSnapshot(options, signal?)`. Dispose the session at teardown or use TypeScript `using`.
-
-For suites testing several CLI versions, share a `PooledBicepClientFactory`. The caller owns the pool. For example, in TypeScript:
+`getSnapshot(configuration, options)` starts a CLI process and disposes it after evaluation, including on failure. To reuse one process across tests, create a session and call `session.dispose()` at teardown or use TypeScript `using`:
 
 ```ts
-import { getSnapshot, PooledBicepClientFactory } from "@bicep/testing";
+import { BicepTestSession } from "@bicep/testing";
 
-using pool = new PooledBicepClientFactory();
-const filePath = "infra/main.bicepparam";
-const signal = AbortSignal.timeout(60_000);
-const snapshot = await getSnapshot({ sourceFilePath: filePath }, { filePath }, signal, pool);
+using session = await BicepTestSession.create({ existingCliPath: "./tools/bicep" });
+const snapshot = await session.getSnapshot({ filePath: "infra/main.bicepparam" });
 ```
 
-- Set `existingCliPath` for an installed binary, `bicepVersion` to download and cache an exact version, or `sourceFilePath` to discover the nearest inherited `bicep.version` constraint. An empty configuration selects the latest release. The default cache is `~/.bicep/bin`; override it with `installBasePath`.
-- Connections default to `connectionMode: "namedPipe"` and `connectionTimeoutMs: 30000`. Set `connectionMode: "stdio"` for standard streams. An `AbortSignal` cancels downloads and startup and sends a cancellation request for an active RPC. Cancellation of an individual session request is cooperative and does not kill other requests.
-- Snapshot evaluation requires Bicep CLI 0.36.1 or later; `managementGroupId` requires 0.47.16 and `configPath` requires 0.48.0. Paths are relative to the working directory unless absolute. `configPath` overrides the CLI's config for evaluation, not version discovery.
+- Set `existingCliPath` for an installed binary or `bicepVersion` to download and cache an exact version. The default cache is `~/.bicep/bin`; override it with `installBasePath`.
+- Snapshot evaluation requires Bicep CLI 0.36.1 or later; `managementGroupId` requires 0.47.16 and `configPath` requires 0.48.0. Paths are relative to the working directory unless absolute. `configPath` overrides the CLI's config for evaluation.
 - Deployment context (`tenantId`, `subscriptionId`, `managementGroupId`, `resourceGroup`, `location`, and `deploymentName`) is optional and does not have to refer to real Azure resources. Use `externalInputs: [{ kind, config, value }]` to supply JSON values for parameter-file external inputs locally.
 
 ## Making assertions

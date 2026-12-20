@@ -2,19 +2,18 @@
 // Licensed under the MIT License.
 
 import {
-  type Bicep,
-  type BicepClientConfiguration,
-  type BicepClientFactory,
-  type BicepClientLease,
+  Bicep,
   type GetSnapshotRequestExternalInputValue,
   type GetSnapshotRequestMetadataDefinition,
-  defaultBicepClientFactory,
 } from "@azure/bicep-rpc-client";
-import { resolve } from "node:path";
+import { access, link, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
 import { parseSnapshot, type SnapshotResult } from "./snapshot";
 
-export type BicepCliConfiguration = BicepClientConfiguration;
-type SnapshotClient = Pick<Bicep, "getSnapshot">;
+export type BicepCliConfiguration =
+  | { existingCliPath: string; bicepVersion?: never; installBasePath?: never }
+  | { existingCliPath?: never; bicepVersion: string; installBasePath?: string };
 
 export interface SnapshotOptions extends GetSnapshotRequestMetadataDefinition {
   readonly filePath: string;
@@ -29,50 +28,101 @@ function resolvePath(path: string, label: string) {
   return resolve(path);
 }
 
+async function getCliPath(config: BicepCliConfiguration) {
+  if (config.existingCliPath !== undefined) {
+    return resolvePath(config.existingCliPath, "existingCliPath");
+  }
+  const version = config.bicepVersion;
+  if (!/^\d+\.\d+\.\d+$/.test(version)) {
+    throw new TypeError(
+      "Specify an existingCliPath or a bicepVersion in x.y.z format.",
+    );
+  }
+  const directory = resolve(
+    config.installBasePath ?? join(homedir(), ".bicep", "bin"),
+    `v${version}`,
+  );
+  const executable = join(
+    directory,
+    process.platform === "win32" ? "bicep.exe" : "bicep",
+  );
+  try {
+    await access(executable);
+    return executable;
+  } catch (error) {
+    if (!(error instanceof Error && "code" in error && error.code === "ENOENT"))
+      throw error;
+  }
+  await mkdir(directory, { recursive: true });
+  const staging = await mkdtemp(join(directory, ".install-"));
+  try {
+    const downloaded = await Bicep.install(staging, version);
+    // Concurrent test workers must never see a partially written executable.
+    try {
+      await link(downloaded, executable);
+    } catch (error) {
+      if (
+        !(error instanceof Error && "code" in error && error.code === "EEXIST")
+      )
+        throw error;
+    }
+    return executable;
+  } finally {
+    await rm(staging, { recursive: true, force: true });
+  }
+}
+
 export class BicepTestSession {
   private disposed = false;
 
-  private constructor(
-    private readonly lease: BicepClientLease<SnapshotClient>,
-  ) {}
+  private constructor(private readonly client: Bicep) {}
 
   static async create(
-    configuration: BicepCliConfiguration = {},
-    signal?: AbortSignal,
-    factory: BicepClientFactory<SnapshotClient> = defaultBicepClientFactory,
+    configuration: BicepCliConfiguration,
   ): Promise<BicepTestSession> {
     return new BicepTestSession(
-      await factory.initialize(configuration, signal),
+      await Bicep.initialize(await getCliPath(configuration)),
     );
   }
 
-  async getSnapshot(
-    options: SnapshotOptions,
-    signal?: AbortSignal,
-  ): Promise<SnapshotResult> {
+  async getSnapshot(options: SnapshotOptions): Promise<SnapshotResult> {
     if (this.disposed) {
       throw new Error("The Bicep test session has been disposed.");
     }
     const { filePath, configPath, externalInputs, ...metadata } = options;
-    const response = await this.lease.client.getSnapshot(
-      {
-        path: resolvePath(filePath, "filePath"),
-        configPath:
-          configPath === undefined
-            ? undefined
-            : resolvePath(configPath, "configPath"),
-        metadata,
-        externalInputs: externalInputs?.slice(),
-      },
-      signal,
-    );
+    const minimum =
+      configPath !== undefined
+        ? "0.48.0"
+        : metadata.managementGroupId !== undefined
+          ? "0.47.16"
+          : undefined;
+    if (
+      minimum &&
+      (await this.client.version()).localeCompare(minimum, undefined, {
+        numeric: true,
+      }) < 0
+    ) {
+      throw new Error(
+        `Bicep CLI version ${minimum} or later is required for ${configPath !== undefined ? "configPath" : "managementGroupId"}.`,
+      );
+    }
+    const request = {
+      path: resolvePath(filePath, "filePath"),
+      configPath:
+        configPath === undefined
+          ? undefined
+          : resolvePath(configPath, "configPath"),
+      metadata,
+      externalInputs: externalInputs?.slice(),
+    };
+    const response = await this.client.getSnapshot(request);
     return parseSnapshot(response?.snapshot);
   }
 
   dispose(): void {
     if (!this.disposed) {
       this.disposed = true;
-      this.lease.dispose();
+      this.client.dispose();
     }
   }
 
@@ -84,9 +134,7 @@ export class BicepTestSession {
 export async function getSnapshot(
   configuration: BicepCliConfiguration,
   options: SnapshotOptions,
-  signal?: AbortSignal,
-  factory: BicepClientFactory<SnapshotClient> = defaultBicepClientFactory,
 ): Promise<SnapshotResult> {
-  using session = await BicepTestSession.create(configuration, signal, factory);
-  return await session.getSnapshot(options, signal);
+  using session = await BicepTestSession.create(configuration);
+  return await session.getSnapshot(options);
 }

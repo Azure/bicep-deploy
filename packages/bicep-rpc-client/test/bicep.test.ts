@@ -1,7 +1,7 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 
-import { Bicep, PooledBicepClientFactory } from "../src";
+import { Bicep } from "../src";
 import path from "path";
 import os from "os";
 import { spawnSync } from "child_process";
@@ -9,7 +9,6 @@ import { formatMarkdown, getUniqueTmpDir, normalizeNewlines } from "./utils";
 import { readFile } from "fs/promises";
 
 let bicep: Bicep;
-let executable: string;
 async function onBeforeAll() {
   let bicepPath = process.env.BICEP_CLI_EXECUTABLE;
   if (!bicepPath) {
@@ -17,8 +16,7 @@ async function onBeforeAll() {
     bicepPath = await Bicep.install(basePath);
   }
 
-  executable = bicepPath;
-  bicep = await Bicep.initialize(executable);
+  bicep = await Bicep.initialize(bicepPath);
 }
 
 function onAfterAll() {
@@ -29,39 +27,6 @@ beforeAll(onBeforeAll, 60000);
 afterAll(onAfterAll);
 
 describe("Bicep class", () => {
-  it("reuses idle clients but isolates concurrent leases and transports", async () => {
-    const pool = new PooledBicepClientFactory();
-    const config = { existingCliPath: executable };
-    const first = await pool.initialize(config);
-    try {
-      const other = await pool.initialize(config);
-      expect(other.client).not.toBe(first.client);
-      other.dispose();
-      first.dispose();
-      const reused = await pool.initialize(config);
-      expect(reused.client).toBe(first.client);
-      reused.dispose();
-      const stdio = await pool.initialize({
-        ...config,
-        connectionMode: "stdio",
-      });
-      expect(stdio.client).not.toBe(first.client);
-      expect(await stdio.client.version()).toBe(await first.client.version());
-      stdio.dispose();
-    } finally {
-      first.dispose();
-      pool.dispose();
-    }
-    expect(first.client.isDisposed).toBe(true);
-    await expect(pool.initialize(config)).rejects.toThrow("disposed");
-  }, 30000);
-
-  it("times out if the CLI does not connect before the deadline", async () => {
-    await expect(
-      Bicep.initialize(executable, { connectionTimeoutMs: 1 }),
-    ).rejects.toMatchObject({ name: "TimeoutError" });
-  });
-
   it("can return the Bicep CLI download URL", async () => {
     const downloadUrl = await Bicep.getDownloadUrl("0.24.24", "linux", "x64");
 

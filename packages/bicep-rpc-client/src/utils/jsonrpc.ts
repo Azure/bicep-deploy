@@ -3,11 +3,17 @@
 
 import path from "path";
 import os from "os";
-import { spawn, spawnSync } from "child_process";
+import { spawn, spawnSync, ChildProcess } from "child_process";
 import { randomBytes } from "crypto";
-import { createServer, Socket } from "net";
-import { once } from "node:events";
-import { RequestType, createMessageConnection } from "vscode-jsonrpc/node";
+import { createServer } from "net";
+import {
+  RequestType,
+  createMessageConnection,
+  MessageReader,
+  MessageWriter,
+  SocketMessageReader,
+  SocketMessageWriter,
+} from "vscode-jsonrpc/node";
 import * as types from "./types";
 
 export const versionRequestType = new RequestType<
@@ -74,10 +80,7 @@ export function hasMinimumVersion(
 }
 
 function tryGetVersionNumberError(bicepPath: string) {
-  const result = spawnSync(bicepPath, ["--version"], {
-    encoding: "utf-8",
-    timeout: 3000,
-  });
+  const result = spawnSync(bicepPath, ["--version"], { encoding: "utf-8" });
   if (result.status !== 0) {
     return `Failed to obtain valid Bicep version from '${bicepPath} --version'`;
   }
@@ -108,89 +111,63 @@ function generateRandomPipeName(): string {
   return path.join(os.tmpdir(), `bicep-${randomSuffix}.sock`);
 }
 
-export interface BicepConnectionOptions {
-  readonly connectionMode?: "namedPipe" | "stdio";
-  readonly connectionTimeoutMs?: number;
+function connectClientPipe(
+  pipeName: string,
+  process: ChildProcess,
+): Promise<[MessageReader, MessageWriter]> {
+  return new Promise<[MessageReader, MessageWriter]>((resolve, reject) => {
+    const handleConnectionError = () => {
+      server.close();
+      reject();
+    };
+
+    const server = createServer(socket => {
+      process.removeListener("exit", handleConnectionError);
+      server.close();
+      resolve([
+        new SocketMessageReader(socket, "utf-8"),
+        new SocketMessageWriter(socket, "utf-8"),
+      ]);
+    });
+
+    process.on("exit", handleConnectionError);
+    process.on("error", handleConnectionError);
+    server.on("error", handleConnectionError);
+    server.listen(pipeName, () =>
+      server.removeListener("error", handleConnectionError),
+    );
+  });
 }
 
-export async function openConnection(
-  bicepPath: string,
-  mode: "namedPipe" | "stdio",
-  signal: AbortSignal,
-) {
-  signal.throwIfAborted();
-  const pipe = mode === "namedPipe" ? generateRandomPipeName() : undefined;
-  const server = pipe ? createServer() : undefined;
-  if (server && pipe) {
-    try {
-      server.listen(pipe);
-      await once(server, "listening", { signal });
-      signal.throwIfAborted();
-    } catch (error) {
-      server.close();
-      signal.throwIfAborted();
-      throw error;
-    }
-  }
-  const child = spawn(
-    bicepPath,
-    pipe ? ["jsonrpc", "--pipe", pipe] : ["jsonrpc", "--stdio"],
-  );
+export async function openConnection(bicepPath: string) {
+  const pipePath = generateRandomPipeName();
+
+  const process = spawn(bicepPath, ["jsonrpc", "--pipe", pipePath]);
   let stderr = "";
-  child.stderr.on("data", chunk => (stderr += chunk.toString()));
-  let socket: Socket | undefined;
-  const close = () => {
-    socket?.destroy();
-    if (child.exitCode === null && child.signalCode === null) {
-      child.kill("SIGKILL");
-    }
-  };
-  let onAbort: (() => void) | undefined;
-  try {
-    socket = await new Promise<Socket | undefined>((resolve, reject) => {
-      onAbort = () => reject(signal.reason);
-      signal.addEventListener("abort", onAbort, { once: true });
-      child.once("error", error =>
-        reject(`Failed to invoke '${bicepPath} jsonrpc'. Error: ${error}`),
-      );
-      const exited = () => {
-        if (signal.aborted) {
-          reject(signal.reason);
-        } else {
-          reject(
-            tryGetVersionNumberError(bicepPath) ??
-              `Failed to invoke '${bicepPath} jsonrpc'. Error: ${stderr}`,
-          );
-        }
-      };
-      child.once("exit", exited);
-      const connected = (client?: Socket) => {
-        child.off("exit", exited);
-        resolve(client);
-      };
-      if (server && pipe) {
-        server.once("error", reject);
-        server.once("connection", connected);
+  process.stderr.on("data", x => (stderr += x.toString()));
+  const processExitedEarly = new Promise<void>((_, reject) => {
+    process.on("error", err => {
+      reject(`Failed to invoke '${bicepPath} jsonrpc'. Error: ${err}`);
+    });
+    process.on("exit", () => {
+      const error = tryGetVersionNumberError(bicepPath);
+      if (error) {
+        reject(error);
       } else {
-        child.once("spawn", () => connected());
+        reject(`Failed to invoke '${bicepPath} jsonrpc'. Error: ${stderr}`);
       }
     });
-    signal.throwIfAborted();
-    const connection = createMessageConnection(
-      socket ?? child.stdout,
-      socket ?? child.stdin,
-      console,
-    );
-    connection.onDispose(close);
-    connection.onClose(() => connection.dispose());
-    child.once("exit", () => connection.dispose());
-    connection.listen();
-    return connection;
-  } catch (error) {
-    close();
-    throw error;
-  } finally {
-    if (onAbort) signal.removeEventListener("abort", onAbort);
-    server?.close();
-  }
+  });
+
+  const transportConnected = connectClientPipe(pipePath, process);
+
+  const result = await Promise.race([transportConnected, processExitedEarly]);
+
+  const [reader, writer] = result!;
+  const connection = createMessageConnection(reader, writer, console);
+  connection.onDispose(() => process.kill());
+  process.on("exit", () => connection.dispose());
+
+  connection.listen();
+  return connection;
 }

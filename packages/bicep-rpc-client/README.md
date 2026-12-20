@@ -12,7 +12,7 @@ npm install @azure/bicep-rpc-client
 
 ### Initialize the client
 
-`Bicep.install()` downloads the Bicep CLI into an existing directory and returns its path. Then call `Bicep.initialize()` to open a JSON-RPC connection. Use a factory instead for cached installations.
+`Bicep.install()` downloads the Bicep CLI (if needed) and returns its path. By default, pass a directory such as `os.tmpdir()` or `~/.bicep` as the base path. Then call `Bicep.initialize()` to open a JSON-RPC connection.
 
 ```typescript
 import os from 'os';
@@ -37,31 +37,6 @@ const bicepPath = await Bicep.install(os.tmpdir(), '0.38.5');
 ```typescript
 const bicep = await Bicep.initialize('/usr/local/bin/bicep');
 ```
-
-### Manage versions and reuse clients
-
-`defaultBicepClientFactory` starts a fresh process per lease. `PooledBicepClientFactory` reuses idle clients by executable, transport, and timeout. Concurrent leases use separate clients. Release each lease once, even if the operation fails, and dispose the pool at teardown. Dispose closes idle clients and prevents new leases; active clients close when returned.
-
-```typescript
-import { PooledBicepClientFactory } from '@azure/bicep-rpc-client';
-
-using pool = new PooledBicepClientFactory();
-const signal = AbortSignal.timeout(60_000);
-const lease = await pool.initialize({ sourceFilePath: 'infra/main.bicep' }, signal);
-try {
-  console.log(await lease.client.version(signal));
-} finally {
-  lease.dispose();
-}
-```
-
-Specify `existingCliPath` alone for an existing installation. Otherwise, use `bicepVersion` for a pinned `x.y.z` release, `sourceFilePath` to discover inherited `bicep.version` constraints, or both to check a pin against the constraint. Without a pin, the factory selects the highest matching published release or the latest release when unconstrained. Downloads are cached under `installBasePath` (default `~/.bicep/bin`), using the current `platform` and `arch` unless overridden.
-
-Both factories and `Bicep.initialize(path, options, signal?)` support `connectionMode` (`namedPipe` by default, or `stdio`) and `connectionTimeoutMs` (default 30 seconds including the initial version handshake). An optional `AbortSignal` cancels downloads and startup. `version(signal?)` and `getSnapshot(request, signal?)` forward cancellation through JSON-RPC.
-
-### Use a runner's tool cache
-
-`withBicepClient(host, configuration, operation, signal?)` runs one operation with a CLI from `host.cache` instead of the filesystem cache. The host implements `find(version)` and `save(installedPath, version)` and can supply event callbacks and localized error formatters via `BicepToolHost`. On a miss, `save` must copy the executable before returning: the RPC client runs its private download and removes the staging directory after the operation. The client is disposed even if compilation fails.
 
 ## Available operations
 
@@ -162,7 +137,7 @@ for (const edge of result.edges) {
 
 ### getSnapshot
 
-Generates a snapshot of a `.bicepparam` file with Azure deployment context. Requires Bicep CLI **0.36.1** or later. `metadata.managementGroupId` requires 0.47.16 and the optional top-level `configPath` override requires 0.48.0.
+Generates a snapshot of a `.bicepparam` file with Azure deployment context. Requires Bicep CLI **0.36.1** or later.
 
 ```typescript
 const result = await bicep.getSnapshot({

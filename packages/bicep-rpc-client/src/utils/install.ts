@@ -10,8 +10,8 @@ const allReleasesUrl = `${downloadBaseUrl}/releases`;
 const downloadUrl = (tag: string, artifact: string) =>
   `${downloadBaseUrl}/${tag}/${artifact}`;
 
-async function getLatestRelease(signal?: AbortSignal) {
-  const response = await fetch(latestReleaseUrl, { signal });
+async function getLatestRelease() {
+  const response = await fetch(latestReleaseUrl);
   if (!response.ok) {
     throw `Failed to find latest release of Bicep CLI. Status code: ${response.status}`;
   }
@@ -25,10 +25,8 @@ async function getLatestRelease(signal?: AbortSignal) {
  * backing endpoint only returns the most recent releases (not the full history), in a single,
  * non-paginated response, so this never makes more than one request.
  */
-export async function listBicepCliReleaseVersions(
-  signal?: AbortSignal,
-): Promise<string[]> {
-  const response = await fetch(allReleasesUrl, { signal });
+export async function listBicepCliReleaseVersions(): Promise<string[]> {
+  const response = await fetch(allReleasesUrl);
   if (!response.ok) {
     throw `Failed to list Bicep CLI releases. Status code: ${response.status}`;
   }
@@ -66,9 +64,8 @@ export async function getBicepCliDownloadUrl(
   platform: string,
   arch: string,
   version?: string,
-  signal?: AbortSignal,
 ) {
-  const tagName = version ? `v${version}` : await getLatestRelease(signal);
+  const tagName = version ? `v${version}` : await getLatestRelease();
 
   return getDownloadUrlForTag(platform, arch, tagName);
 }
@@ -78,24 +75,18 @@ export async function installBicepCliWithArch(
   platform: string,
   arch: string,
   version?: string,
-  signal?: AbortSignal,
 ) {
   const targetFile = platform === "win32" ? "bicep.exe" : "bicep";
-  const downloadUrl = await getBicepCliDownloadUrl(
-    platform,
-    arch,
-    version,
-    signal,
-  );
+  const downloadUrl = await getBicepCliDownloadUrl(platform, arch, version);
 
-  const response = await fetch(downloadUrl, { signal });
+  const response = await fetch(downloadUrl);
   if (!response.ok) {
     throw `Failed to download Bicep CLI. Status code: ${response.status}`;
   }
   const buffer = await response.arrayBuffer();
 
   const toolPath = path.join(basePath, targetFile);
-  await fs.writeFile(toolPath, new Uint8Array(buffer), { signal });
+  await fs.writeFile(toolPath, new Uint8Array(buffer));
   await fs.chmod(toolPath, 0o755);
 
   return toolPath;

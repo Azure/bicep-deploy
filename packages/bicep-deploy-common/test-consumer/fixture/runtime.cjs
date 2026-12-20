@@ -3,17 +3,10 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const rewiremock = require("rewiremock/node");
-const {
-  SnapshotResource,
-  PooledBicepClientFactory,
-} = require("@bicep/testing");
+const { SnapshotResource } = require("@bicep/testing");
 assert.equal(
   new SnapshotResource({ enabled: false }).getRequiredBoolProperty("/enabled"),
   false,
-);
-assert.equal(
-  PooledBicepClientFactory,
-  require("@azure/bicep-rpc-client").PooledBicepClientFactory,
 );
 
 let deploymentCreateCalls = 0;
@@ -82,23 +75,7 @@ const commonConfig = {
 
 async function main() {
   const { getSnapshot } = await import("@bicep/testing");
-  const result = await getSnapshot(
-    {},
-    { filePath: "main.bicepparam" },
-    undefined,
-    {
-      initialize: async () => ({
-        client: {
-          getSnapshot: async () => ({
-            snapshot:
-              '{"predictedResources":[],"diagnostics":[],"outputs":{"answer":42}}',
-          }),
-        },
-        dispose() {},
-      }),
-    },
-  );
-  assert.equal(result.outputs.answer, 42);
+  assert.equal(typeof getSnapshot, "function");
   rewiremock.enable();
   rewiremock("@azure/bicep-deploy-common/deployments")
     .callThrough()

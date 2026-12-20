@@ -1,22 +1,9 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
-import {
-  getSnapshot,
-  PooledBicepClientFactory,
-  type SnapshotResult,
-} from "@bicep/testing";
+import { getSnapshot, type SnapshotResult } from "@bicep/testing";
 
-async function predict(
-  filePath: string,
-  signal: AbortSignal,
-): Promise<SnapshotResult> {
-  using pool = new PooledBicepClientFactory();
-  const result = await getSnapshot(
-    { sourceFilePath: filePath },
-    { filePath },
-    signal,
-    pool,
-  );
+async function predict(filePath: string): Promise<SnapshotResult> {
+  const result = await getSnapshot({ bicepVersion: "0.50.24" }, { filePath });
   const subscription: string | undefined =
     result.getArmResources()[0]?.resourceId.subscriptionId;
   void subscription;
