@@ -142,6 +142,10 @@ These outputs can then be leveraged for:
 - Passing values dynamically to other steps or jobs.
 - Integrating deployment results into a CI/CD pipeline.
 
+## Offline Bicep testing
+
+[`@bicep/testing`](./packages/bicep-testing) is a Node.js library for asserting on predicted Bicep resources, diagnostics, and outputs without deploying to Azure.
+
 ## Contributing
 
 This project welcomes contributions and suggestions. Most contributions require
@@ -167,9 +171,9 @@ Before submitting a change, run:
 npm run validate
 ```
 
-This checks lint for the GitHub Action and both shared packages, builds and
-tests the packed common-package consumer under the current Node runtime, builds
-the GitHub Action, and runs the complete unit test suite.
+This checks lint for the GitHub Action and workspace packages, builds and
+tests the packed common and testing packages under the current Node runtime, builds
+the testing package and GitHub Action, and runs the complete unit test suite.
 
 To apply automatic lint fixes before running the same validation:
 

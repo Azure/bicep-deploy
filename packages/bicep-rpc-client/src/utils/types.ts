@@ -118,6 +118,7 @@ export interface GetSnapshotRequest {
   path: string;
   metadata: GetSnapshotRequestMetadataDefinition;
   externalInputs?: GetSnapshotRequestExternalInputValue[];
+  configPath?: string;
 }
 
 export interface GetSnapshotRequestMetadataDefinition {

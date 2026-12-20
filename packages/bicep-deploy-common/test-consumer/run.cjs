@@ -90,8 +90,8 @@ function pack(packagePath) {
   return { packResult, packedPath };
 }
 
-function packCommon(rpcVersion) {
-  const packageJsonPath = path.join(packageDirectory, "package.json");
+function packWithRpc(directory, rpcVersion) {
+  const packageJsonPath = path.join(directory, "package.json");
   const originalPackageJson = fs.readFileSync(packageJsonPath);
   const packageJson = JSON.parse(originalPackageJson.toString("utf8"));
 
@@ -101,7 +101,7 @@ function packCommon(rpcVersion) {
       packageJsonPath,
       `${JSON.stringify(packageJson, null, 2)}\n`,
     );
-    return pack(packageDirectory);
+    return pack(directory);
   } finally {
     fs.writeFileSync(packageJsonPath, originalPackageJson);
   }
@@ -121,27 +121,23 @@ function findPackageJson(startPath) {
 
 function assertInstalledPackagePair(
   fixturePath,
-  expectedCommonVersion,
+  packageName,
+  expectedVersion,
   expectedRpcVersion,
 ) {
-  const commonDirectory = path.join(
-    fixturePath,
-    "node_modules",
-    "@azure",
-    "bicep-deploy-common",
+  const directory = path.join(fixturePath, "node_modules", packageName);
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(directory, "package.json"), "utf8"),
   );
-  const commonPackage = JSON.parse(
-    fs.readFileSync(path.join(commonDirectory, "package.json"), "utf8"),
-  );
-  assert.equal(commonPackage.version, expectedCommonVersion);
+  assert.equal(manifest.version, expectedVersion);
   assert.equal(
-    commonPackage.dependencies["@azure/bicep-rpc-client"],
+    manifest.dependencies["@azure/bicep-rpc-client"],
     expectedRpcVersion,
-    "Packed common package should require the exact validated RPC version",
+    `${packageName} should require the exact validated RPC version`,
   );
 
   const resolvedRpcEntry = require.resolve("@azure/bicep-rpc-client", {
-    paths: [commonDirectory],
+    paths: [directory],
   });
   const resolvedRpcPackage = JSON.parse(
     fs.readFileSync(findPackageJson(resolvedRpcEntry), "utf8"),
@@ -149,13 +145,26 @@ function assertInstalledPackagePair(
   assert.equal(
     resolvedRpcPackage.version,
     expectedRpcVersion,
-    "Common package should resolve the exact validated RPC version",
+    `${packageName} should resolve the exact validated RPC version`,
   );
 }
 
 try {
   const rpcPackage = pack(rpcPackageDirectory);
-  const commonPackage = packCommon(rpcPackage.packResult.version);
+  const commonPackage = packWithRpc(
+    packageDirectory,
+    rpcPackage.packResult.version,
+  );
+  const testingPackage = packWithRpc(
+    path.resolve(packageDirectory, "../bicep-testing"),
+    rpcPackage.packResult.version,
+  );
+  assertPackageContents(testingPackage.packResult, [
+    "README.md",
+    "package.json",
+    "dist/index.cjs",
+    "dist/index.d.cts",
+  ]);
   assertPackageContents(rpcPackage.packResult, [
     "README.md",
     "package.json",
@@ -189,6 +198,8 @@ try {
     `file:${commonPackage.packedPath.replaceAll("\\", "/")}`;
   fixturePackage.dependencies["@azure/bicep-rpc-client"] =
     `file:${rpcPackage.packedPath.replaceAll("\\", "/")}`;
+  fixturePackage.dependencies["@bicep/testing"] =
+    `file:${testingPackage.packedPath.replaceAll("\\", "/")}`;
   fs.writeFileSync(
     fixturePackagePath,
     `${JSON.stringify(fixturePackage, null, 2)}\n`,
@@ -206,7 +217,14 @@ try {
   );
   assertInstalledPackagePair(
     fixtureDirectory,
+    "@azure/bicep-deploy-common",
     commonPackage.packResult.version,
+    rpcPackage.packResult.version,
+  );
+  assertInstalledPackagePair(
+    fixtureDirectory,
+    "@bicep/testing",
+    testingPackage.packResult.version,
     rpcPackage.packResult.version,
   );
   runNpm(["exec", "--", "tsc", "--project", "tsconfig.json"], fixtureDirectory);
@@ -215,6 +233,10 @@ try {
   if (outputJson) {
     console.log(
       JSON.stringify({
+        testing: {
+          filename: testingPackage.packedPath,
+          version: testingPackage.packResult.version,
+        },
         common: {
           filename: commonPackage.packedPath,
           version: commonPackage.packResult.version,

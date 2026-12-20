@@ -33,7 +33,7 @@ jobs:
         run: npm run clean:packages
 
       - name: Stamp versions
-        run: npm run stamp-version --workspace @azure/bicep-rpc-client --workspace @azure/bicep-deploy-common
+        run: npm run stamp-version --workspace @azure/bicep-rpc-client --workspace @azure/bicep-deploy-common --workspace @bicep/testing
 
       - name: Build packages
         run: npm run build:packages
@@ -46,10 +46,18 @@ jobs:
           echo "rpc-version=$(echo "$packOutput" | jq -r '.rpc.version')" >> $GITHUB_OUTPUT
           echo "common-filename=$(echo "$packOutput" | jq -r '.common.filename')" >> $GITHUB_OUTPUT
           echo "common-version=$(echo "$packOutput" | jq -r '.common.version')" >> $GITHUB_OUTPUT
+          echo "testing-filename=$(echo "$packOutput" | jq -r '.testing.filename')" >> $GITHUB_OUTPUT
 
       - name: Reset versions
         if: always()
-        run: npm run reset-version --workspace @azure/bicep-rpc-client --workspace @azure/bicep-deploy-common
+        run: npm run reset-version --workspace @azure/bicep-rpc-client --workspace @azure/bicep-deploy-common --workspace @bicep/testing
+
+      - name: Retain validated testing package for review
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bicep-testing
+          path: ${{ steps.pack-packages.outputs.testing-filename }}
+          if-no-files-found: error
 
       # Using upload steps defined for the Partner Release Pipeline (https://aka.ms/azsdk/partner-release-pipeline)
       # azuresdkpartnerdrops is the managed identity that we use to upload to the partner drop folder

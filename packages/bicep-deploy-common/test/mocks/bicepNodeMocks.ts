@@ -63,11 +63,18 @@ export function configureBicepListReleasesMock(releases: string[]) {
   return mockBicepNode.Bicep.listReleases;
 }
 
-vi.mock("@azure/bicep-rpc-client", async importOriginal => {
-  const actual =
-    await importOriginal<typeof import("@azure/bicep-rpc-client")>();
-  return {
-    ...actual,
-    ...mockBicepNode,
-  };
+beforeAll(() => {
+  // Spy on the class used inside the RPC factory, not just its module export.
+  vi.spyOn(Bicep, "initialize").mockImplementation(
+    mockBicepNode.Bicep.initialize,
+  );
+  vi.spyOn(Bicep, "install").mockImplementation(mockBicepNode.Bicep.install);
+  vi.spyOn(Bicep, "getDownloadUrl").mockImplementation(
+    mockBicepNode.Bicep.getDownloadUrl,
+  );
+  vi.spyOn(Bicep, "listReleases").mockImplementation(
+    mockBicepNode.Bicep.listReleases,
+  );
 });
+
+afterAll(() => vi.restoreAllMocks());

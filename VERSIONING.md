@@ -1,4 +1,6 @@
-# Versioning for `@azure/bicep-deploy-common`
+# Versioning for workspace packages
+
+`@azure/bicep-rpc-client`, `@azure/bicep-deploy-common`, and `@bicep/testing` share a release version. The packed consumer checks pin both dependent packages to the exact RPC client version and validate the tarballs together. The upload workflow retains `@bicep/testing` as a review artifact only; it is not published or sent to the `@azure` partner drop.
 
 The published version of this package is computed automatically by [Nerdbank.GitVersioning](https://github.com/dotnet/Nerdbank.GitVersioning) (NBGV) at publish time. The `"version"` field in [`package.json`](./packages/bicep-deploy-common/package.json) is intentionally set to the sentinel value `"0.0.0-placeholder"` — **do not edit it by hand**. It is overwritten by the publish workflow and restored after packaging.
 

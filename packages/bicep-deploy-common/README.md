@@ -12,6 +12,10 @@ Install this package and reference:
 import { Logger } from "@azure/bicep-deploy-common";
 ```
 
+### CLI acquisition
+
+The GitHub Action and Azure Pipelines task continue to supply a `BicepCache` with `find` and `save` methods. The RPC client resolves the CLI version, uses that host cache, and releases the client after compilation. On a cache miss it runs a private copy so concurrent cache writes cannot replace the running executable. The common package adapts cache and version events to the host's localized messages. JSON-only deployments do not acquire a CLI.
+
 ### Logging external output
 
 `Logger` keeps task-owned messages separate from values that can be influenced

@@ -3,18 +3,16 @@
 import * as fs from "fs/promises";
 import fsSync from "fs";
 import * as path from "path";
-import * as os from "os";
 import { parse as parseJsonc } from "jsonc-parser";
 import {
-  Bicep,
+  type BicepCache,
+  type BicepToolHost,
   CompileResponseDiagnostic,
-  resolveConfigChain,
-  SemanticVersion,
-  selectHighestSatisfyingVersion,
+  withBicepClient,
 } from "@azure/bicep-rpc-client";
 
 import { FileConfig } from "./config";
-import { ExternalOutputSource, Logger } from "./logging";
+import { Logger } from "./logging";
 import { errorMessages } from "./errorMessages";
 import { loggingMessages } from "./loggingMessages";
 
@@ -26,143 +24,41 @@ export type ParsedFiles = {
   templateSpecId?: string;
 };
 
-export interface BicepCache {
-  find(version: string): Promise<string | undefined>;
-  save(installedPath: string, version: string): Promise<string>;
-}
+export type { BicepCache };
 
-async function resolveVersion(
-  logger: Logger,
-  bicepVersion?: string,
-  sourceFilePath?: string,
-): Promise<{ version: string; source: ExternalOutputSource }> {
-  const configChain = sourceFilePath
-    ? await resolveConfigChain(sourceFilePath)
-    : {};
-  const { bicepVersionRange, declaringConfigPath } = configChain;
-
-  if (bicepVersion) {
-    // An explicit task/action input is honored unless it conflicts with a "bicep.version"
-    // constraint declared in the repo's own bicepconfig.json chain, in which case we fail loudly
-    // rather than silently pick one source over the other.
-    if (bicepVersionRange && declaringConfigPath) {
-      const parsedRequestedVersion = SemanticVersion.tryParse(bicepVersion);
-      if (!parsedRequestedVersion) {
-        logger.logExternalOutput(
-          loggingMessages.bicepVersionConstraintCouldNotBeChecked(
-            bicepVersion,
-            bicepVersionRange.toString(),
-            declaringConfigPath,
-          ),
-          { source: "repository", level: "warning" },
-        );
-      } else if (!bicepVersionRange.isSatisfiedBy(parsedRequestedVersion)) {
-        throw new Error(
-          errorMessages.bicepVersionConflictsWithConfigChain(
-            bicepVersion,
-            bicepVersionRange.toString(),
-            declaringConfigPath,
-          ),
-        );
-      }
-    }
-
-    return { version: bicepVersion, source: "repository" };
-  }
-
-  if (bicepVersionRange && declaringConfigPath) {
-    // An exact pin (e.g. "1.2.3") already identifies a single installable version - there's no
-    // need to cross-reference it against the published release list, which only covers the most
-    // recent releases and would otherwise wrongly reject older-but-still-downloadable pins. Only
-    // a genuine range (e.g. ">=1.2.0, <1.3.0") needs the release list, since resolving it requires
-    // knowing which concrete releases actually exist.
-    if (bicepVersionRange.isExactVersion) {
-      const exactVersion = bicepVersionRange.lowerBound!.version.toString();
-
+function toolHost(cache: BicepCache, logger: Logger): BicepToolHost {
+  return {
+    cache,
+    errors: errorMessages,
+    onCacheHit: (version, path, source) =>
+      logger.logExternalOutput(loggingMessages.bicepCacheHit(version, path), {
+        source,
+        level: "info",
+      }),
+    onDownload: (version, source) =>
+      logger.logExternalOutput(loggingMessages.bicepDownloading(version), {
+        source,
+        level: "info",
+      }),
+    onVersionResolved: (version, constraint, configPath) =>
       logger.logExternalOutput(
         loggingMessages.bicepVersionResolvedFromConfigChain(
-          exactVersion,
-          bicepVersionRange.toString(),
-          declaringConfigPath,
+          version,
+          constraint,
+          configPath,
         ),
         { source: "repository", level: "info" },
-      );
-
-      return { version: exactVersion, source: "repository" };
-    }
-
-    const availableVersions = await Bicep.listReleases();
-    const selectedVersion = selectHighestSatisfyingVersion(
-      bicepVersionRange,
-      availableVersions,
-    );
-    if (!selectedVersion) {
-      throw new Error(
-        errorMessages.noReleaseSatisfiesBicepVersionConstraint(
-          bicepVersionRange.toString(),
-          declaringConfigPath,
-        ),
-      );
-    }
-
-    logger.logExternalOutput(
-      loggingMessages.bicepVersionResolvedFromConfigChain(
-        selectedVersion,
-        bicepVersionRange.toString(),
-        declaringConfigPath,
       ),
-      { source: "repository", level: "info" },
-    );
-
-    return { version: selectedVersion, source: "repository" };
-  }
-
-  // Bicep.getDownloadUrl() calls the lightweight https://downloads.bicep.azure.com/releases/latest
-  // endpoint to resolve the latest tag, returning a URL like:
-  //   https://downloads.bicep.azure.com/v0.32.4/bicep-linux-x64
-  const url = await Bicep.getDownloadUrl();
-
-  // Extract the version component between '/v' and the next '/' in the download URL.
-  const versionMatch = url.match(/\/v(?<version>[^/]+)\//);
-  if (!versionMatch || !versionMatch.groups?.version) {
-    throw new Error(errorMessages.failedToResolveBicepVersion(url));
-  }
-
-  return { version: versionMatch.groups.version, source: "remote" };
-}
-
-async function installBicep(
-  cache: BicepCache,
-  logger: Logger,
-  bicepVersion?: string,
-  sourceFilePath?: string,
-) {
-  const { version: resolvedVersion, source: versionSource } =
-    await resolveVersion(logger, bicepVersion, sourceFilePath);
-
-  const cached = await cache.find(resolvedVersion);
-  if (cached) {
-    logger.logExternalOutput(
-      loggingMessages.bicepCacheHit(resolvedVersion, cached),
-      { source: versionSource, level: "info" },
-    );
-    return cached;
-  }
-
-  logger.logExternalOutput(loggingMessages.bicepDownloading(resolvedVersion), {
-    source: versionSource,
-    level: "info",
-  });
-  const bicepTmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "bicep-"));
-  const bicepPath = await Bicep.install(bicepTmpDir, resolvedVersion);
-
-  // Save to cache for future invocations, but return the original download
-  // path for this run. This avoids a race condition when multiple parallel
-  // processes download and cache the same version simultaneously — the cached
-  // file could be overwritten mid-read by another process's cache.save() call.
-  await cache.save(bicepPath, resolvedVersion);
-
-  return bicepPath;
+    onUncheckedVersion: (version, constraint, configPath) =>
+      logger.logExternalOutput(
+        loggingMessages.bicepVersionConstraintCouldNotBeChecked(
+          version,
+          constraint,
+          configPath,
+        ),
+        { source: "repository", level: "warning" },
+      ),
+  };
 }
 
 async function compileBicepParams(
@@ -172,18 +68,14 @@ async function compileBicepParams(
   parameters?: Record<string, unknown>,
   bicepVersion?: string,
 ) {
-  const bicepPath = await installBicep(
-    cache,
-    logger,
-    bicepVersion,
-    paramFilePath,
-  );
-
-  const result = await withBicep(bicepPath, bicep =>
-    bicep.compileParams({
-      path: paramFilePath,
-      parameterOverrides: parameters ?? {},
-    }),
+  const result = await withBicepClient(
+    toolHost(cache, logger),
+    { bicepVersion: bicepVersion || undefined, sourceFilePath: paramFilePath },
+    bicep =>
+      bicep.compileParams({
+        path: paramFilePath,
+        parameterOverrides: parameters ?? {},
+      }),
   );
 
   logDiagnostics(result.diagnostics, logger);
@@ -205,17 +97,16 @@ async function compileBicep(
   cache: BicepCache,
   bicepVersion?: string,
 ) {
-  const bicepPath = await installBicep(
-    cache,
-    logger,
-    bicepVersion,
-    templateFilePath,
-  );
-
-  const result = await withBicep(bicepPath, bicep =>
-    bicep.compile({
-      path: templateFilePath,
-    }),
+  const result = await withBicepClient(
+    toolHost(cache, logger),
+    {
+      bicepVersion: bicepVersion || undefined,
+      sourceFilePath: templateFilePath,
+    },
+    bicep =>
+      bicep.compile({
+        path: templateFilePath,
+      }),
   );
 
   logDiagnostics(result.diagnostics, logger);
@@ -341,19 +232,6 @@ export function parse(input: {
     : undefined;
 
   return { parametersContents, templateContents, templateSpecId };
-}
-
-async function withBicep<T>(
-  bicepPath: string,
-  action: (bicep: Bicep) => Promise<T>,
-): Promise<T> {
-  const bicep = await Bicep.initialize(bicepPath);
-
-  try {
-    return await action(bicep);
-  } finally {
-    bicep.dispose();
-  }
 }
 
 export function resolvePath(fileName: string) {
