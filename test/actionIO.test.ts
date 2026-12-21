@@ -40,22 +40,28 @@ describe("ActionOutputSetter", () => {
   });
 
   it.each([
-    [{ key: "value" }, '{"key":"value"}'],
-    [["one", "two"], '["one","two"]'],
-    [42, "42"],
-    [null, ""],
-  ])(
-    "registers the serialized output value with the masker",
-    (value, expectedMask) => {
-      outputSetter.setOutputVariable("secretOutput", value, { isSecret: true });
+    [{ key: "value" }, ["value"]],
+    [
+      ["one", "two"],
+      ["one", "two"],
+    ],
+    [42, []],
+    [null, []],
+  ])("registers output values with the masker", (value, expectedMasks) => {
+    outputSetter.setOutputVariable("secretOutput", value, { isSecret: true });
 
-      expect(mockActionsCore.setSecret).toHaveBeenCalledExactlyOnceWith(
+    expect(mockActionsCore.setSecret).toHaveBeenCalledTimes(
+      expectedMasks.length,
+    );
+    expectedMasks.forEach((expectedMask, index) => {
+      expect(mockActionsCore.setSecret).toHaveBeenNthCalledWith(
+        index + 1,
         expectedMask,
       );
-      expect(mockActionsCore.setOutput).toHaveBeenCalledExactlyOnceWith(
-        "secretOutput",
-        value,
-      );
-    },
-  );
+    });
+    expect(mockActionsCore.setOutput).toHaveBeenCalledExactlyOnceWith(
+      "secretOutput",
+      value,
+    );
+  });
 });

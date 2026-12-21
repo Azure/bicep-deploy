@@ -7,6 +7,7 @@ import {
   OutputSetter,
   InputParameterNames,
   OutputOptions,
+  getSecretValuesToMask,
 } from "@azure/bicep-deploy-common";
 
 export class ActionInputReader implements InputReader {
@@ -20,19 +21,11 @@ export class ActionOutputSetter implements OutputSetter {
     options: OutputOptions,
   ) => {
     if (options.isSecret) {
-      core.setSecret(toCommandValue(value));
+      getSecretValuesToMask(value).forEach(secret => core.setSecret(secret));
     }
     core.setOutput(name, value);
   };
   setFailed = (message: string) => core.setFailed(message);
-}
-
-function toCommandValue(value: unknown): string {
-  if (value === null || value === undefined) {
-    return "";
-  }
-
-  return typeof value === "string" ? value : JSON.stringify(value);
 }
 
 export class ActionInputParameterNames implements InputParameterNames {
