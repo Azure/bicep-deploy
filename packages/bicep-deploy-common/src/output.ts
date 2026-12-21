@@ -14,20 +14,6 @@ export interface OutputSetter {
 
 export function getSecretValuesToMask(value: unknown): string[] {
   const values = new Set<string>();
-  const serializedValue =
-    value === null || value === undefined
-      ? ""
-      : typeof value === "string"
-        ? value
-        : JSON.stringify(value);
-
-  // JSON.stringify returns undefined at runtime for values such as functions.
-  if (
-    typeof serializedValue === "string" &&
-    serializedValue.trim().length > 0
-  ) {
-    values.add(serializedValue);
-  }
 
   const addStringLeaves = (current: unknown) => {
     if (typeof current === "string") {

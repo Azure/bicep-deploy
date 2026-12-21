@@ -5,19 +5,19 @@ import { getSecretValuesToMask, setOutputs } from "../src/output";
 import { mockOutputSetter } from "./mocks/outputMocks";
 
 describe("getSecretValuesToMask", () => {
-  it("returns the serialized value and unique nested string values", () => {
-    const value = {
-      connectionString: "Server=x;Password=secret",
-      nested: ["token", { duplicate: "token" }, 42, true, null],
-      empty: "",
-      whitespace: "   ",
-    };
+  it("returns unique non-empty string leaf values", () => {
+    expect(
+      getSecretValuesToMask({
+        connectionString: "Server=x;Password=secret",
+        nested: ["token", { duplicate: "token" }, 42, true, null],
+        empty: "",
+        whitespace: "   ",
+      }),
+    ).toEqual(["Server=x;Password=secret", "token"]);
+  });
 
-    expect(getSecretValuesToMask(value)).toEqual([
-      JSON.stringify(value),
-      "Server=x;Password=secret",
-      "token",
-    ]);
+  it("returns a string value as its own mask", () => {
+    expect(getSecretValuesToMask("secret")).toEqual(["secret"]);
   });
 
   it("does not return empty masks for empty or null values", () => {

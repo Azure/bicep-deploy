@@ -40,12 +40,12 @@ describe("ActionOutputSetter", () => {
   });
 
   it.each([
-    [{ key: "value" }, ['{"key":"value"}', "value"]],
+    [{ key: "value" }, ["value"]],
     [
       ["one", "two"],
-      ['["one","two"]', "one", "two"],
+      ["one", "two"],
     ],
-    [42, ["42"]],
+    [42, []],
     [null, []],
   ])("registers output values with the masker", (value, expectedMasks) => {
     outputSetter.setOutputVariable("secretOutput", value, { isSecret: true });
