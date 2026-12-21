@@ -1,8 +1,32 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
 import { DeployConfig } from "../src/config";
-import { setOutputs } from "../src/output";
+import { getSecretValuesToMask, setOutputs } from "../src/output";
 import { mockOutputSetter } from "./mocks/outputMocks";
+
+describe("getSecretValuesToMask", () => {
+  it("returns the serialized value and unique nested string values", () => {
+    const value = {
+      connectionString: "Server=x;Password=secret",
+      nested: ["token", { duplicate: "token" }, 42, true, null],
+      empty: "",
+      whitespace: "   ",
+    };
+
+    expect(getSecretValuesToMask(value)).toEqual([
+      JSON.stringify(value),
+      "Server=x;Password=secret",
+      "token",
+    ]);
+  });
+
+  it("does not return empty masks for empty or null values", () => {
+    expect(getSecretValuesToMask("")).toEqual([]);
+    expect(getSecretValuesToMask("   ")).toEqual([]);
+    expect(getSecretValuesToMask(null)).toEqual([]);
+    expect(getSecretValuesToMask(undefined)).toEqual([]);
+  });
+});
 
 describe("setOutputs", () => {
   const config = {} as DeployConfig;

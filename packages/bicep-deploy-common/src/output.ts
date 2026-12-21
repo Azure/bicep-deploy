@@ -12,6 +12,43 @@ export interface OutputSetter {
   setFailed(message: string | Error): void;
 }
 
+export function getSecretValuesToMask(value: unknown): string[] {
+  const values = new Set<string>();
+  const serializedValue =
+    value === null || value === undefined
+      ? ""
+      : typeof value === "string"
+        ? value
+        : JSON.stringify(value);
+
+  // JSON.stringify returns undefined at runtime for values such as functions.
+  if (
+    typeof serializedValue === "string" &&
+    serializedValue.trim().length > 0
+  ) {
+    values.add(serializedValue);
+  }
+
+  const addStringLeaves = (current: unknown) => {
+    if (typeof current === "string") {
+      if (current.trim().length > 0) {
+        values.add(current);
+      }
+      return;
+    }
+
+    if (Array.isArray(current)) {
+      current.forEach(addStringLeaves);
+    } else if (typeof current === "object" && current !== null) {
+      Object.values(current).forEach(addStringLeaves);
+    }
+  };
+
+  addStringLeaves(value);
+
+  return [...values];
+}
+
 export function setOutputs(
   config: DeployConfig,
   outputSetter: OutputSetter,
