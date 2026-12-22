@@ -1,15 +1,5 @@
 // Copyright (c) Microsoft Corporation.
 // Licensed under the MIT License.
-import { getSnapshot, type SnapshotResult } from "@bicep/testing";
-
-async function predict(filePath: string): Promise<SnapshotResult> {
-  const result = await getSnapshot({ bicepVersion: "0.50.24" }, { filePath });
-  const subscription: string | undefined =
-    result.getArmResources()[0]?.resourceId.subscriptionId;
-  void subscription;
-  return result;
-}
-void predict;
 import {
   execute,
   type BicepCache,

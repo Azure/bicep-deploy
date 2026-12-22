@@ -3,11 +3,6 @@
 const assert = require("node:assert/strict");
 const path = require("node:path");
 const rewiremock = require("rewiremock/node");
-const { SnapshotResource } = require("@bicep/testing");
-assert.equal(
-  new SnapshotResource({ enabled: false }).getRequiredBoolProperty("/enabled"),
-  false,
-);
 
 let deploymentCreateCalls = 0;
 let stackCreateCalls = 0;
@@ -74,8 +69,6 @@ const commonConfig = {
 };
 
 async function main() {
-  const { getSnapshot } = await import("@bicep/testing");
-  assert.equal(typeof getSnapshot, "function");
   rewiremock.enable();
   rewiremock("@azure/bicep-deploy-common/deployments")
     .callThrough()

@@ -17,24 +17,18 @@
   "engines": {
     "node": ">=22"
   },
-  "publishConfig": {
-    "access": "public"
-  },
   "scripts": {
     "typecheck": "tsc --noEmit",
     "clean": "rimraf ./dist",
     "build": "npm run typecheck && tsdown",
     "lint": "eslint src test",
-    "lint:fix": "eslint src test --fix",
-    "stamp-version": "nbgv-setversion",
-    "reset-version": "nbgv-setversion --reset"
+    "lint:fix": "eslint src test --fix"
   },
   "dependencies": {
     "@azure/bicep-rpc-client": "0.0.0-placeholder"
   },
   "devDependencies": {
     "@types/node": "^22.15.29",
-    "nerdbank-gitversioning": "^3.7.115",
     "rimraf": "^6.1.4",
     "tsdown": "^0.16.5",
     "typescript": "^5.8.3",

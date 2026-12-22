@@ -2,7 +2,7 @@
 
 Evaluate Bicep parameter files and test their predicted resources and outputs without deploying to Azure. This experimental Node.js package is inspired by [Azure.Bicep.Testing.Framework](https://www.nuget.org/packages/Azure.Bicep.Testing.Framework) and works with any test runner.
 
-Requires Node.js 22 or later. To build from this repository, run `npm ci` and `npm run build:packages` from the root. Run `npm run pack:validate --workspace @azure/bicep-deploy-common` to produce and test matching tarballs. For local use, install the RPC client and testing tarballs together; the workspace versions are placeholders.
+Requires Node.js 22 or later. From the repository root, run `npm ci` and `npm run build:packages`, then `npm test -- --run packages/bicep-testing` to run the snapshot tests.
 
 ## Example
 

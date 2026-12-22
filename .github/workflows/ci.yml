@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   tests-common-consumer:
-    name: Packed Package Consumers (Node ${{ matrix.node-version }})
+    name: Common Package Consumer (Node ${{ matrix.node-version }})
     runs-on: ubuntu-latest
 
     strategy:
@@ -36,7 +36,7 @@ jobs:
       - name: Install Dependencies
         run: npm ci
 
-      - name: Validate Packed Packages
+      - name: Validate Packed Common Package
         run: npm run test:consumer --workspace @azure/bicep-deploy-common
 
   tests-unit:
