@@ -1,0 +1,37 @@
+{
+  "name": "@bicep/testing",
+  "version": "0.0.0-placeholder",
+  "description": "Test predicted Bicep resources and outputs without deploying to Azure",
+  "author": "Microsoft",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Azure/bicep-deploy.git",
+    "directory": "packages/bicep-testing"
+  },
+  "type": "commonjs",
+  "main": "./dist/index.cjs",
+  "types": "./dist/index.d.cts",
+  "exports": "./dist/index.cjs",
+  "files": ["dist"],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "clean": "rimraf ./dist",
+    "build": "npm run typecheck && tsdown",
+    "lint": "eslint src test",
+    "lint:fix": "eslint src test --fix"
+  },
+  "dependencies": {
+    "@azure/bicep-rpc-client": "0.0.0-placeholder"
+  },
+  "devDependencies": {
+    "@types/node": "^22.15.29",
+    "rimraf": "^6.1.4",
+    "tsdown": "^0.16.5",
+    "typescript": "^5.8.3",
+    "vitest": "^4.1.12"
+  }
+}
