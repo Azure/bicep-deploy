@@ -8,7 +8,11 @@ import {
   mockStacksWhatIfAtSubscriptionOps,
 } from "./mocks/azureMocks";
 import { mockFile } from "./mocks/fileMocks";
-import { RestError } from "@azure/core-rest-pipeline";
+import {
+  createHttpHeaders,
+  createPipelineRequest,
+  RestError,
+} from "@azure/core-rest-pipeline";
 
 import {
   DeploymentsConfig,
@@ -1093,6 +1097,62 @@ describe("stack execution", () => {
         },
       );
     });
+  });
+});
+
+describe("request errors without structured details", () => {
+  afterEach(() => {
+    vi.clearAllMocks();
+  });
+
+  const config: DeploymentsConfig = {
+    type: "deployment",
+    scope: {
+      type: "resourceGroup",
+      subscriptionId: "sub",
+      resourceGroup: "rg",
+    },
+    operation: "create",
+    whatIf: {},
+    environment: "azureCloud",
+  };
+
+  beforeEach(() => {
+    mockFile.getTemplateAndParameters.mockResolvedValue({
+      templateContents: {},
+      parametersContents: { parameters: {} },
+    });
+  });
+
+  it.each([
+    [
+      "formats a JSON response",
+      '{"message":"Too many requests"}',
+      '{\n  "message": "Too many requests"\n}',
+    ],
+    [
+      "logs the status and raw body of a non-JSON response",
+      "Ref A: 1 Ref B: 2 Ref C: 3",
+      "Request failed with HTTP status 429. Response: Ref A: 1 Ref B: 2 Ref C: 3",
+    ],
+  ])("%s and rethrows the original error", async (_, body, expected) => {
+    const restError = new RestError("Unexpected status code: 429", {
+      response: {
+        status: 429,
+        headers: createHttpHeaders(),
+        request: createPipelineRequest({ url: "https://management.azure.com" }),
+        bodyAsText: body,
+      },
+    });
+    mockDeploymentsOps.createOrUpdate!.mockRejectedValueOnce(restError);
+    const logger = new TestLogger();
+
+    await expect(execute(config, logger, outputSetter, noopCache)).rejects.toBe(
+      restError,
+    );
+
+    expect(logger.getExternalMessages("remote", "error").at(-1)).toBe(expected);
+    expect(outputSetter.setFailed).toHaveBeenCalledWith("Operation failed");
   });
 });
 

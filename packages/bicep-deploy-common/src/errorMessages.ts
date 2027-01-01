@@ -8,6 +8,7 @@ export interface ErrorMessageConfig {
   whatIfFailed: string;
   operationFailed: string;
   requestFailedCorrelation: (correlationId: string) => string;
+  requestFailedNonJsonResponse: (status: number, body: string) => string;
 
   // Input errors
   inputMustBeBoolean: (inputName: string) => string;
@@ -69,6 +70,8 @@ const defaultErrorMessages: ErrorMessageConfig = {
   operationFailed: "Operation failed",
   requestFailedCorrelation: (correlationId: string) =>
     `Request failed. CorrelationId: ${correlationId}`,
+  requestFailedNonJsonResponse: (status: number, body: string) =>
+    `Request failed with HTTP status ${status}. Response: ${body}`,
 
   // Input errors
   inputMustBeBoolean: (inputName: string) =>

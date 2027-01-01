@@ -209,14 +209,21 @@ export async function execute(
         { source: "remote", level: "error" },
       );
 
-      const responseBody = JSON.parse(error.response.bodyAsText);
-      logger.logExternalOutput(JSON.stringify(responseBody, null, 2), {
-        source: "remote",
-        level: "error",
-      });
+      logger.logExternalOutput(
+        formatErrorResponse(error.response.status, error.response.bodyAsText),
+        { source: "remote", level: "error" },
+      );
     }
 
     outputSetter.setFailed(errorMessages.operationFailed);
     throw error;
+  }
+}
+
+function formatErrorResponse(status: number, body: string): string {
+  try {
+    return JSON.stringify(JSON.parse(body), null, 2);
+  } catch {
+    return errorMessages.requestFailedNonJsonResponse(status, body);
   }
 }
